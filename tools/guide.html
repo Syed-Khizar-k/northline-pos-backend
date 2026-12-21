@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Northline POS: how everything works</title>
+<style>
+  @page { size: A4; margin: 18mm 17mm 18mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", Inter, system-ui, sans-serif; color: #17211d; font-size: 10.4pt; line-height: 1.5; margin: 0; }
+  h1 { font-size: 23pt; margin: 0 0 2mm; letter-spacing: -0.3px; }
+  .by { color: #5c6b64; font-size: 10pt; margin-bottom: 5mm; }
+  .lead { font-size: 11.5pt; color: #2b3a34; margin: 0 0 6mm; }
+  h2 { font-size: 14.5pt; margin: 8mm 0 2mm; padding-bottom: 1.5mm; border-bottom: 2px solid #0e5a45; color: #0e5a45; break-after: avoid; }
+  h3 { font-size: 11.5pt; margin: 4.5mm 0 1mm; break-after: avoid; }
+  p { margin: 0 0 2.2mm; }
+  ol, ul { margin: 0 0 2.5mm; padding-left: 5.5mm; }
+  li { margin-bottom: 1mm; }
+  table { width: 100%; border-collapse: collapse; margin: 1.5mm 0 3.5mm; font-size: 9.8pt; break-inside: avoid; }
+  th { text-align: left; background: #eef4f1; padding: 1.8mm 2.2mm; border: 1px solid #cfdad5; font-weight: 600; }
+  td { padding: 1.8mm 2.2mm; border: 1px solid #d9e1dd; vertical-align: top; }
+  td:first-child { white-space: nowrap; font-weight: 600; }
+  .wrap td:first-child { white-space: normal; }
+  b { font-weight: 600; }
+  .note { background: #fdf4dc; border-left: 3px solid #d39a0a; padding: 2.2mm 3mm; margin: 2mm 0 3mm; break-inside: avoid; }
+  .toc { columns: 2; column-gap: 10mm; font-size: 10pt; margin-bottom: 2mm; padding-left: 5.5mm; }
+  section { break-inside: auto; }
+</style>
+</head>
+<body>
+
+<h1>Northline POS: how everything works</h1>
+<div class="by">Guide for restaurant owners, managers and staff · 14 December 2026</div>
+<p class="lead">A restaurant signs up once, sets up its menu, tables and stock, and then runs its whole day in the system: orders, kitchen, payment, guests ordering from their phones, reservations, staff attendance and payroll.</p>
+
+<ol class="toc">
+  <li>Getting started and roles</li>
+  <li>Setting up the menu</li>
+  <li>Tables, stock and purchase orders</li>
+  <li>Daily service</li>
+  <li>Guests ordering from their own phone</li>
+  <li>Reservations</li>
+  <li>Team: attendance, payroll, passwords, messages</li>
+  <li>Delivery apps, card machines, cash drawer</li>
+  <li>Platform owner</li>
+  <li>What still needs real-world set-up</li>
+</ol>
+
+<h2>1. Getting started and roles</h2>
+<ol>
+  <li><b>The owner signs up.</b> On the sign-in page choose "New restaurant" and enter the restaurant name, your name, email and password. The restaurant starts with a sample menu, floor plan and stock list, all editable.</li>
+  <li><b>The owner shares the restaurant ID.</b> It looks like R-XXXX-XXXX-XXXX and is shown on the Staff page.</li>
+  <li><b>Staff join.</b> Each person chooses "Join as staff", enters the ID and their details, then waits on a holding page.</li>
+  <li><b>The owner approves them.</b> A bell alert says someone signed up. On the Staff page the owner approves the person and picks their role.</li>
+  <li><b>First sign-in.</b> A new staff member gets a short welcome tour of the screens their role opens.</li>
+</ol>
+<table>
+  <tr><th>Role</th><th>Screens</th></tr>
+  <tr><td>Owner</td><td>Everything</td></tr>
+  <tr><td>Manager</td><td>Everything except approving staff and editing roles</td></tr>
+  <tr><td>Server, Bartender, Host</td><td>Point of Sale, Floor Plan, Orders, Reservations, Attendance, Messages</td></tr>
+  <tr><td>Cook, Dishwasher</td><td>Kitchen, Attendance, Messages</td></tr>
+</table>
+<p>The owner can change what a role sees, or add a new role, under Staff → Roles &amp; access. The server enforces the same limits as the screens.</p>
+
+<h2>2. Setting up the menu</h2>
+<p>The whole menu belongs to the restaurant and is edited on the <b>Menu</b> screen. Every change reaches the tills, the table QR pages and the takeout link within about two seconds.</p>
+<h3>Categories</h3>
+<ol>
+  <li>Click <b>Categories</b>.</li>
+  <li>Type a name and click Add to make a new category. Edit a name to rename it; its items keep it.</li>
+  <li>Use the arrows to set the order. This is the order of the tabs on the till and on guests' phones.</li>
+  <li>The bin removes a category once it has no items. Click <b>Save categories</b>.</li>
+</ol>
+<h3>Options (sizes, sides, add-ons)</h3>
+<ol>
+  <li>Click <b>Options</b>, then <b>New option group</b>.</li>
+  <li>Name the group, for example Size, Doneness or Add-ons.</li>
+  <li>Choose whether a choice must be made (the till stops and asks) and whether more than one can be chosen.</li>
+  <li>List the choices and what each adds to the price, then <b>Save group</b>.</li>
+</ol>
+<p>A group is made once and ticked on every item that offers it. Changing a choice's price affects new orders only; cheques already rung keep their price.</p>
+<h3>Items</h3>
+<ol>
+  <li>Click <b>Add item</b>.</li>
+  <li>Enter the icon, name, description, category, prep station, price, food cost and tax class (food or alcohol).</li>
+  <li>Tick the option groups asked when it is ordered, and any dietary tags and allergens.</li>
+  <li>Click <b>Save item</b>.</li>
+</ol>
+<p>To take an item off for now (86 it), switch <b>On menu</b> off. To remove it for good, open it and click <b>Delete</b>. Prep stations (Grill, Fry, Cold, Pastry, Bar) are fixed, because the kitchen screens are built on them.</p>
+
+<h2>3. Tables, stock and purchase orders</h2>
+<p><b>Tables.</b> Open <b>Floor Plan</b>, click <b>Add table</b>, and give the table a name, area, seats and shape. Each new table gets its own permanent QR code.</p>
+<p><b>Stock.</b> Open <b>Inventory</b>, click <b>Add item</b>, and enter the name, category, unit, amount on hand, par level, unit cost and supplier. <b>Adjust</b> changes the amount on hand after a count. Items under par are flagged.</p>
+<h3>Purchase orders</h3>
+<ol>
+  <li>On Inventory click <b>Purchase order</b>. The system proposes one order per supplier for everything under par, less what is already on order.</li>
+  <li>Change any quantity, untick a supplier to skip it, and add the supplier's email address and a note if wanted.</li>
+  <li>Click <b>Create orders</b>. Each order gets a number (PO-0001…) and appears in the Purchase orders list as "On order".</li>
+  <li><b>Print</b> opens the order as a page to print or save as a PDF. An order with an email address is emailed to the supplier when email is set up.</li>
+  <li>When the delivery arrives click <b>Receive</b>, enter what actually came, and it is added to stock. The X cancels an order.</li>
+</ol>
+<div class="note">Selling a dish does not reduce stock by itself. Stock changes when a count is entered or a purchase order is received.</div>
+
+<h2>4. Daily service</h2>
+<ol>
+  <li><b>Start the order.</b> On <b>Point of Sale</b> choose dine-in, takeout or delivery. For dine-in pick a table; it is held as Reserved on the Floor Plan at once.</li>
+  <li><b>Add the guest (optional).</b> Search guest profiles by name or phone, or use "Add a new guest" in the same box.</li>
+  <li><b>Add items.</b> Tap menu items; items with a required option open a window to choose. A discount needs a reason, and a large one needs a manager.</li>
+  <li><b>Send to kitchen.</b> The table becomes Occupied and a ticket appears on the <b>Kitchen</b> screen.</li>
+  <li><b>Kitchen works the ticket.</b> Cooks mark it preparing, then ready. Floor staff get a bell alert.</li>
+  <li><b>Take payment.</b> Cash, card or a split. Cash opens the drawer; card goes to the machine set up for that till.</li>
+  <li><b>Close.</b> The paid cheque moves to "Paid &amp; closed" on <b>Orders</b>, the table is released, and the guest's visits, spend and points go up.</li>
+</ol>
+<p>A refund is made from the cheque on the Orders screen and takes the guest's points back.</p>
+<h3>Sales tax on cheques</h3>
+<p>The owner chooses what is added to every cheque under Settings → <b>Sales tax</b>:</p>
+<table class="wrap">
+  <tr><th>Choice</th><th>What guests are charged</th></tr>
+  <tr><td>By province</td><td>The GST, HST, PST or QST of the province picked, on food and alcohol. This is the default.</td></tr>
+  <tr><td>My own taxes</td><td>Up to five taxes the owner types in: a name, a rate, and whether it is charged on everything, food only or alcohol only.</td></tr>
+  <tr><td>No sales tax</td><td>Nothing is added. The guest pays the menu price.</td></tr>
+</table>
+<p>The choice applies to the till, receipts, reports and guests ordering from their phone. A cheque that already has a payment keeps the tax it was charged, so changing the set-up never alters an old receipt.</p>
+
+<h2>5. Guests ordering from their own phone</h2>
+<p>Guests can order from the QR code on their table (dine-in) or from the menu link (takeout only). Both are on by default and controlled in Settings.</p>
+<h3>Table QR codes</h3>
+<ol>
+  <li><b>Print once.</b> Settings → "QR codes on the tables" → "Print all codes". Each table's code is permanent.</li>
+  <li><b>Guest scans</b> the code and sees the menu for that table.</li>
+  <li><b>Guest sends the order</b> and types today's four-digit code once. Staff see it at the top of the till as "Table code".</li>
+  <li><b>Staff accept.</b> The order waits under "Waiting for your answer" on Orders, with a bell alert. Accept sends it to the kitchen on that table's cheque.</li>
+  <li><b>The guest's page updates itself:</b> waiting, accepted, being prepared, ready.</li>
+</ol>
+<p>What stops a photo of the code being misused: today's code changes every midnight; an optional location check needs the phone to be at the restaurant; phones are locked out when the table is paid or cleared; and every order waits for staff to accept unless "straight to the kitchen" is on.</p>
+<h3>Menu link (takeout)</h3>
+<ol>
+  <li><b>Share the link</b> from Settings → "Menu link &amp; takeout orders". Anyone can see the menu.</li>
+  <li><b>Guest orders</b> with a name and phone number. The link can never send an order to a table.</li>
+  <li><b>Staff accept</b> on Orders. It becomes a takeout cheque, paid at pickup.</li>
+</ol>
+<p><b>Opening hours and holidays.</b> With "Takeout opening hours" on, orders are taken only between each day's first-order and last-order times. Dates under "Holidays and closed days" take no takeout orders. Outside these times the menu stays visible and the page says when ordering opens.</p>
+
+<h2>6. Reservations</h2>
+<ol>
+  <li>On <b>Reservations</b> open the booking set-up, switch the link on, and set bookable hours, table interval, sitting length, largest party, notice needed and closed dates.</li>
+  <li>Share the link. Guests see only free time slots.</li>
+  <li>A request shows in the bell and under "Waiting for your answer", with Confirm and Decline. Automatic confirmation can be switched on.</li>
+  <li>The guest's page updates when the restaurant answers, and the guest can cancel from it.</li>
+</ol>
+
+<h2>7. Team</h2>
+<p><b>Attendance.</b> Staff cannot clock themselves in. A manager or the owner marks each person in on arrival and out when they leave. Each person sees only their own record.</p>
+<p><b>Messages.</b> Every active team member has a Messages screen with Inbox and Sent. A message has recipients (one, several or the whole team), a subject and text, with no attachments.</p>
+<h3>Passwords</h3>
+<ul>
+  <li><b>Forgotten password:</b> on the sign-in page click "Forgot your password?", enter your email, and open the link in the email within one hour to choose a new password. Every device is signed out.</li>
+  <li><b>Reset by a manager:</b> the key icon on a Staff card sets a generated or typed password. A manager cannot reset the owner's.</li>
+  <li><b>Change your own:</b> click your name in the top bar.</li>
+</ul>
+<h3>Payroll</h3>
+<p>Pay periods are built from the attendance records and the payroll settings (weekly, bi-weekly, twice a month or monthly). Hourly staff get overtime by the chosen rule; salaried staff get the period's share of their salary less unpaid days. Tips come from paid cheques. An approved period is locked.</p>
+<p><b>Deductions</b> follow the Canada Revenue Agency's payroll formulas (guide T4127), using 2026 figures for the restaurant's province:</p>
+<table class="wrap">
+  <tr><th>Deduction</th><th>How it is worked out</th></tr>
+  <tr><td>CPP</td><td>5.95% of pay above the period's share of the $3,500 exemption, stopping at the yearly maximum.</td></tr>
+  <tr><td>CPP2</td><td>4% of the year's earnings between $74,600 and $85,000.</td></tr>
+  <tr><td>EI</td><td>1.63% of pay, stopping at the yearly maximum.</td></tr>
+  <tr><td>Income tax</td><td>Federal and provincial brackets on the annualised pay, less the person's claim amounts and credits, including provincial rules such as Ontario's surtax and health premium.</td></tr>
+</table>
+<ul>
+  <li><b>Per person:</b> on the Staff page, "Tax set-up" holds the federal and provincial TD1 claim amounts, any extra tax per pay, and CPP or EI exemptions. Left empty, the basic personal amount is used.</li>
+  <li><b>Per restaurant:</b> Settings → "Payroll deductions" shows the rates in use and lets the owner change one when CRA publishes a new figure.</li>
+  <li><b>Switching deductions off:</b> the same section has a switch each for CPP, EI and income tax. A switched-off deduction is not taken from anyone's pay, and Settings and the Payroll screen both say so. Use this only if another payroll service handles deductions or an accountant has confirmed they do not apply.</li>
+  <li><b>Pay stub:</b> lists CPP, CPP2, EI, federal tax and provincial tax as separate lines.</li>
+</ul>
+
+<h2>8. Delivery apps, card machines, cash drawer</h2>
+<p><b>Delivery apps.</b> Uber Eats, DoorDash and SkipTheDishes are switched on in Settings. Each gives an address that app sends orders to; orders then appear on Orders and the kitchen screen. "Send test order" shows what staff will see.</p>
+<table class="wrap">
+  <tr><th>Card option</th><th>How a card payment works</th></tr>
+  <tr><td>Separate card machine</td><td>The cashier keys the amount on the machine, then confirms "Approved" on the till. Works with any bank's machine.</td></tr>
+  <tr><td>Stripe Terminal</td><td>The till sends the amount to the reader and records the payment when Stripe approves it.</td></tr>
+  <tr><td>Square Terminal</td><td>The same, through Square.</td></tr>
+  <tr><td>Bridge</td><td>For any other machine (Moneris, Global Payments, Clover and others): a small adapter program in the restaurant drives the machine.</td></tr>
+  <tr><td>Demo terminal</td><td>Approves after three seconds, for training.</td></tr>
+</table>
+<p><b>Cash drawer.</b> Set up per till, through the receipt printer. It opens on a cash payment. Opening it without a sale needs permission and is logged.</p>
+
+<h2>9. Platform owner</h2>
+<p>The platform owner is the single account above all restaurants. It sees totals for the whole system, every restaurant (owner, team size, cheques, net sales) and every user, and can suspend a restaurant. One restaurant's data is never visible to another.</p>
+
+<h2>10. What still needs real-world set-up</h2>
+<p>The system passes its automated tests, but these parts depend on outside accounts, hardware or hosting before a restaurant relies on them.</p>
+<table class="wrap">
+  <tr><th>Area</th><th>State</th></tr>
+  <tr><td>Hosting</td><td>The system runs on one computer. Table codes, the menu link, the booking link and password emails work for the public only once it is hosted on a public address. Print QR codes after that.</td></tr>
+  <tr><td>Outgoing email</td><td>Needs a mail server's details in the server settings. Until then, password links and supplier emails are written to a folder on the server instead of being sent.</td></tr>
+  <tr><td>Payroll figures</td><td>Built from CRA's 2026 formulas and checked by hand for one Ontario pay. Not yet compared with CRA's online payroll calculator. Quebec provincial deductions are not included. The rates must be updated each January.</td></tr>
+  <tr><td>Delivery apps</td><td>Tested with test orders only. Real orders need each app's approval.</td></tr>
+  <tr><td>Stripe and Square terminals</td><td>Built, never run with a real account or reader.</td></tr>
+  <tr><td>Other card machines</td><td>The bridge works; the commands for each machine brand are not written yet.</td></tr>
+  <tr><td>Cash drawer and printer</td><td>Never tried on a physical drawer or printer.</td></tr>
+  <tr><td>QR codes</td><td>Never scanned from paper with a phone camera; the location check was never tried with real GPS.</td></tr>
+  <tr><td>Stock</td><td>Sales do not reduce stock automatically.</td></tr>
+  <tr><td>Online payment</td><td>Guests ordering by phone pay at the table or at pickup.</td></tr>
+  <tr><td>Database</td><td>Runs on SQLite. PostgreSQL is supported but was not run.</td></tr>
+</table>
+<h2>11. Test accounts</h2>
+<p>These accounts belong to the demo restaurant, Northline Kitchen &amp; Bar, on this computer. Open <b>http://127.0.0.1:5173</b> and sign in.</p>
+<p>Password for every account in this table: <b>AuRrsC2Nnzjm</b></p>
+<table class="wrap">
+  <tr><th>Name</th><th>Role</th><th>Email</th><th>What the account sees</th></tr>
+  <tr><td>Platform owner</td><td>Platform owner</td><td>admin@northline.local</td><td>All restaurants, all users, suspend a restaurant</td></tr>
+  <tr><td>Sophie Tremblay</td><td>Owner</td><td>sophie@northline.demo</td><td>Everything</td></tr>
+  <tr><td>Priya Sharma</td><td>Server</td><td>priya@northline.demo</td><td>POS, Floor Plan, Orders, Reservations, Attendance, Messages</td></tr>
+  <tr><td>Liam O'Connor</td><td>Server</td><td>liam@northline.demo</td><td>Same as Priya</td></tr>
+  <tr><td>Chloé Gagnon</td><td>Server</td><td>chloe@northline.demo</td><td>Same as Priya</td></tr>
+  <tr><td>Marcus Thompson</td><td>Bartender</td><td>marcus@northline.demo</td><td>Same as Priya</td></tr>
+  <tr><td>Emma Wilson</td><td>Host</td><td>emma@northline.demo</td><td>Same as Priya</td></tr>
+  <tr><td>Amara Okafor</td><td>Cook</td><td>amara@northline.demo</td><td>Kitchen, Attendance, Messages</td></tr>
+  <tr><td>Jin-woo Park</td><td>Cook</td><td>jinwoo@northline.demo</td><td>Same as Amara</td></tr>
+  <tr><td>Mateo Garcia</td><td>Cook</td><td>mateo@northline.demo</td><td>Same as Amara</td></tr>
+  <tr><td>Noah Singh</td><td>Dishwasher</td><td>noah@northline.demo</td><td>Same as Amara</td></tr>
+  <tr><td>Olivia Martin</td><td>Server, on leave</td><td>olivia@northline.demo</td><td>Holding page only</td></tr>
+</table>
+<p>Two manager accounts use a different password:</p>
+<table class="wrap">
+  <tr><th>Name</th><th>Email</th><th>Password</th></tr>
+  <tr><td>Daniel Chen</td><td>daniel@northline.demo</td><td>Was reset from the Staff page, so the password above is refused. Sign in as Sophie, open Staff, click the key icon on Daniel's card and type a new one.</td></tr>
+  <tr><td>Syed Khizar</td><td>syedkhizar@pos.com</td><td>The password chosen when this account was created.</td></tr>
+</table>
+<h3>For testing sign-up and guest ordering</h3>
+<table class="wrap">
+  <tr><th>What</th><th>Value</th></tr>
+  <tr><td>Restaurant ID (Join as staff)</td><td>R-NYHE-HCPY-6V7R. Sign up with any new email, then approve the person as Sophie on the Staff page.</td></tr>
+  <tr><td>Table B1 QR page</td><td>http://127.0.0.1:5173/t/V9eZrCNw9BToe63N. It asks for today's table code, shown at the top of the till as "Table code"; the code changes at midnight.</td></tr>
+  <tr><td>Takeout menu link</td><td>http://127.0.0.1:5173/m/4vkqdve8yj</td></tr>
+</table>
+<div class="note">These are test passwords and several accounts share one. Change them, or remove the demo accounts, before the system is used by a real restaurant or put on a public address.</div>
+
+</body>
+</html>

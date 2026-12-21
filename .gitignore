@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+*.pyc
+db.sqlite3*
+.secret_key
+.env
+staticfiles/
+sent_emails/

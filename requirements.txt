@@ -1,0 +1,7 @@
+Django>=5.2,<5.3
+tzdata
+orjson
+waitress
+# PostgreSQL driver, used when DATABASE_URL is set
+psycopg[binary]>=3.2
+tzlocal
