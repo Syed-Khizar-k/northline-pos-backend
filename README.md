@@ -203,3 +203,35 @@ later change never alters an old receipt.
 
 The last two need both servers running. They create restaurants named `IT …` and `E2E …`; remove them afterwards with
 `python manage.py shell -c "from core.models import Restaurant; Restaurant.objects.filter(name__regex='^(IT|E2E) ').delete()"`.
+
+## Clover card machines (no cable)
+
+Clover Flex, Mini and Compact are driven through Clover's own "REST Pay Display" cloud service: this
+server asks Clover, Clover passes the payment to the machine over the internet.
+
+One Clover developer app serves every restaurant on the system. Set on the server:
+
+| Variable | Value |
+|---|---|
+| `CLOVER_APP_ID` | the app's App ID (Clover developer dashboard → your app → App Settings) |
+| `CLOVER_APP_SECRET` | the app's App Secret |
+| `CLOVER_RAID` | the app's Remote App ID (13 characters) |
+| `CLOVER_SANDBOX` | `1` while using Clover's test system, otherwise leave out |
+
+In the Clover app's settings: App Type **Web**, permission **Merchant Read**, Default OAuth Response
+**Code**, and Site URL `https://<your front end>/settings` (the owner is sent back there after signing
+in). Each restaurant then connects in Settings → Card terminal → Clover → Connect Clover, opens the
+**Cloud Pay Display** app on the machine, and picks the machine with "Find machines".
+
+Clover answers a payment only when the guest has finished at the machine, so that one request can
+last up to about two minutes; the host must allow requests that long (on Vercel, Fluid compute).
+If the answer is lost, the payment is looked up at Clover rather than guessed at.
+
+Tested here only against imitated Clover answers (`CloverTerminal` in `core/tests.py`), written from
+Clover's documentation. It has not been run against a real Clover machine.
+
+## Dish photos
+
+A photo added in the menu editor is shrunk in the browser (about 900 px, under 350 KB) and kept in
+the database (`MenuPhoto`), so it works on hosts with no disk. It is served at
+`/api/public/photo/<key>` and cached for good; a new upload gets a new key.

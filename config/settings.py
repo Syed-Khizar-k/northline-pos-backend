@@ -160,6 +160,15 @@ EMAIL_READY = bool(EMAIL_HOST) or DEBUG
 # The address people open the system at; links in emails point here.
 PUBLIC_URL = os.environ.get('PUBLIC_URL', 'http://127.0.0.1:5173')
 
+# Clover card machines: one Clover developer app (developer dashboard → your app) serves every
+# restaurant. CLOVER_RAID is the app's Remote App ID. CLOVER_SANDBOX=1 uses Clover's test system.
+CLOVER = {
+    'app_id': os.environ.get('CLOVER_APP_ID', ''),
+    'secret': os.environ.get('CLOVER_APP_SECRET', ''),
+    'raid': os.environ.get('CLOVER_RAID', ''),
+    'sandbox': os.environ.get('CLOVER_SANDBOX', '0') == '1',
+}
+
 # How long a sign-in lasts without use (days).
 AUTH_TOKEN_DAYS = int(os.environ.get('AUTH_TOKEN_DAYS', '30'))
 

@@ -23,7 +23,9 @@ from django.db import transaction
 
 from . import state
 from .api import ApiError, as_uuid, choice, client_ip, endpoint, number, text, throttle
-from .models import MenuItem, Order, Restaurant, Table, WebOrder, new_qr_key
+from django.http import HttpResponse
+
+from .models import MenuItem, MenuPhoto, Order, Restaurant, Table, WebOrder, new_qr_key
 from .tax import calc_totals, tax_code
 from .views import FLOOR, audit, bump, lock, price_of, row
 
@@ -34,12 +36,12 @@ MAX_WAITING_TAKEOUT = 40
 # ---- what a guest sees -------------------------------------------------------------------------
 
 def _menu(r):
-    items = MenuItem.objects.filter(restaurant_id=r.id).values('id', 'name', 'category', 'price', 'emoji', 'tax_class', 'description', 'modifier_groups', 'allergens', 'dietary', 'available', 'popular')
+    items = MenuItem.objects.filter(restaurant_id=r.id).values('id', 'name', 'category', 'price', 'emoji', 'tax_class', 'description', 'modifier_groups', 'allergens', 'dietary', 'available', 'popular', 'photo')
     return {
         'restaurant': {'name': r.name, 'address': r.settings.get('address', ''), 'phone': r.settings.get('phone', ''), 'province': tax_code(r.settings)},
         'menu': [
             {
-                'id': str(m['id']), 'name': m['name'], 'category': m['category'], 'price': m['price'], 'emoji': m['emoji'], 'taxClass': m['tax_class'], 'description': m['description'],
+                'id': str(m['id']), 'name': m['name'], 'category': m['category'], 'price': m['price'], 'emoji': m['emoji'], 'photo': m['photo'] or None, 'taxClass': m['tax_class'], 'description': m['description'],
                 'modifierGroups': m['modifier_groups'], 'allergens': m['allergens'], 'dietary': m['dietary'], 'available': m['available'], 'popular': m['popular'],
             }
             for m in items
@@ -391,3 +393,17 @@ def new_table_qr(request, user, body, code):
         t.save(update_fields=['qr_key', 'qr_epoch'])
         audit(r, user, 'ordering.new_table_qr', table=t.code)
         return {'tables': state.tables_of(r), 'versions': bump(r, 'service')}
+
+
+# ---- dish photos --------------------------------------------------------------------------------
+
+@endpoint('GET', auth=False)
+def menu_photo(request, user, body, key):
+    """A dish photo. Open to anyone (the guest menu shows it); the key is random and never reused."""
+    p = MenuPhoto.objects.filter(pk=key).values('mime', 'data').first() if 8 <= len(key) <= 40 else None
+    if p is None:
+        raise ApiError(404, 'Photo not found')
+    res = HttpResponse(bytes(p['data']), content_type=p['mime'])
+    res['Cache-Control'] = 'public, max-age=31536000, immutable'
+    res['X-Content-Type-Options'] = 'nosniff'
+    return res

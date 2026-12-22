@@ -417,7 +417,7 @@ def set_reservation_table(request, user, body, rid):
 #
 # Three ways a card payment reaches a machine:
 #   standalone — nothing is sent; the cashier keys the amount and confirms on the till
-#   a driver   — this server talks to the processor's own service (cardterm.DRIVERS)
+#   a driver   — this server talks to the processor's own service (cardterm.DRIVERS): Stripe, Square, Clover
 #   bridge     — any other machine: a small adapter on the restaurant's network asks this server
 #                for payments to take, drives the machine in its own language and reports back
 # Whichever it is, a payment is added to the cheque only once it is reported as approved.
@@ -431,7 +431,7 @@ def _terminal(r):
     """(mode, credential) — the credential is '' for modes that have none or when it is not connected yet."""
     mode = (r.settings.get('terminal') or {}).get('mode', 'standalone')
     driver = cardterm.DRIVERS.get(mode)
-    return mode, (r.secrets or {}).get(driver.secret, '') if driver else ''
+    return mode, driver.key_for(r) if driver else ''
 
 
 @endpoint('PUT', 'DELETE')
@@ -446,10 +446,19 @@ def connect_terminal(request, user, body, provider):
     if driver is None and provider != 'bridge':
         raise ApiError(404, 'Unknown card processor')
     name = driver.secret if driver else 'bridgeKey'
-    key = ''
+    key, extra = '', {}
     if request.method == 'PUT':
         if driver is None:
             key = secrets.token_urlsafe(24)
+        elif provider == 'clover':
+            # the owner signed in at Clover, which sent the browser back with a one-time code
+            if not cardterm.clover_ready():
+                raise ApiError(409, 'Clover is not set up on this system yet — it needs the Clover app details (CLOVER_APP_ID, CLOVER_APP_SECRET, CLOVER_RAID)', 'terminal')
+            code, merchant = text(body, 'code', 200, required=True), text(body, 'merchantId', 40, required=True)
+            tokens = cardterm.clover_exchange(code)
+            key = f"{merchant}|{tokens['access_token']}"
+            driver.readers(key)  # proves the code belongs to this Clover account
+            extra = {'cloverAuth': cardterm.clover_auth(merchant, tokens)}
         else:
             key = body.get('key')
             key = ('sandbox:' if provider == 'square' and body.get('sandbox') is True else '') + key.strip() if isinstance(key, str) else ''
@@ -460,8 +469,11 @@ def connect_terminal(request, user, body, provider):
         r = lock(user)
         held = {**(r.secrets or {})}
         held.pop(name, None)
+        if provider == 'clover':
+            held.pop('cloverAuth', None)
         if key:
             held[name] = key
+            held.update(extra)
         r.secrets = held
         r.save(update_fields=['secrets'])
         audit(r, user, 'terminal.connect', provider=provider, connected=bool(key))
@@ -479,6 +491,25 @@ def terminal_readers(request, user, body):
     return {'readers': cardterm.DRIVERS[mode].readers(key)}
 
 
+@endpoint('POST', 'GET', perm='manageSettings')
+def square_pairing(request, user, body, code=''):
+    """
+    POST: make a code that pairs a Square Terminal with this POS (typed on the terminal within five
+    minutes). GET with the code's id: whether the terminal has been paired yet.
+    """
+    r = user.restaurant
+    key = (r.secrets or {}).get('squareKey', '')
+    if not key:
+        raise ApiError(409, 'Connect the Square account first', 'terminal')
+    if request.method == 'GET':
+        return {'pairing': cardterm.square_pairing(key, code)}
+    throttle(f'squarepair:{r.id}', 20, 600)
+    name = text(body, 'name', 60) or 'Till'
+    made = cardterm.square_pair(key, name, str(uuid.uuid4()))
+    audit(r, user, 'terminal.pair', provider='square', name=name)
+    return {'pairing': made}
+
+
 def _charge_reply(r, c, o=None):
     out = {'charge': {'id': str(c.id), 'status': c.status, 'message': c.message, 'amount': c.amount}}
     if o is not None:
@@ -487,12 +518,15 @@ def _charge_reply(r, c, o=None):
     return out
 
 
-def _finish(restaurant_id, cid, status, detail='', ref=''):
+def _finish(restaurant_id, cid, status, detail='', ref='', late=False):
     """Record what the machine reported. An approval is put on the cheque exactly once, however many times it is reported."""
     with transaction.atomic():
         r = Restaurant.objects.select_for_update().get(pk=restaurant_id)
         c = TerminalCharge.objects.get(pk=cid, restaurant_id=r.id)
         o = Order.objects.filter(pk=c.order_id, restaurant_id=r.id).first()
+        if status == 'succeeded' and c.status in ('cancelled', 'failed') and late and o is not None and o.status == 'open':
+            # the machine approved the card after the till had stopped waiting: the money was taken, so it goes on the cheque
+            c.status = 'pending'
         if c.status == 'pending':
             if status == 'succeeded' and o is not None:
                 payment = {'method': detail if detail in CARD_TENDERS else c.method, 'amount': c.amount}
@@ -516,7 +550,7 @@ def _settle_stale(user, oid):
     r = user.restaurant
     for stale in TerminalCharge.objects.filter(restaurant_id=r.id, order_id=oid, status='pending'):
         driver = cardterm.DRIVERS.get(stale.provider)
-        key = (r.secrets or {}).get(driver.secret, '') if driver else ''
+        key = driver.key_for(r) if driver else ''
         if driver and stale.intent and key:
             driver.cancel(key, stale.intent, stale.reader)
             status, detail, ref = driver.check(key, stale.intent, '')
@@ -594,11 +628,41 @@ def charge_status(request, user, body, cid):
             return _finish(r.id, c.id, 'failed', 'The terminal bridge is not answering — check that it is running')
         return _charge_reply(r, c)
     driver = cardterm.DRIVERS.get(c.provider)
-    key = (r.secrets or {}).get(driver.secret, '') if driver else ''
+    key = driver.key_for(r) if driver else ''
     if not key or not c.intent:
         return _finish(r.id, c.id, 'failed', 'The card processor is not connected')
+    if driver.pay:
+        return _long_payment(r, c, driver, key, waited)
     status, detail, ref = driver.check(key, c.intent, c.reader)
     return _charge_reply(r, c) if status == 'pending' else _finish(r.id, c.id, status, detail, ref)
+
+
+LONG_LOOKUP_MS = 170000     # a long payment request that has not reported by now is looked up instead
+LONG_GIVE_UP_MS = 600000    # ...and if the machine cannot be asked for this long, the till stops waiting
+
+
+def _long_payment(r, c, driver, key, waited):
+    """
+    A processor that answers only when the guest has finished (Clover). The first time the till
+    asks, this request itself carries the payment to the machine and waits there; any other
+    request meanwhile is told "still waiting". If the long request is lost, the payment is looked
+    up at the processor rather than guessed at.
+    """
+    cents = int(round(c.amount * 100))
+    if TerminalCharge.objects.filter(pk=c.id, status='pending', claimed_at__isnull=True).update(claimed_at=state.now_ms()):
+        status, detail, ref, taken = driver.pay(key, c.intent, cents)
+    elif waited >= LONG_LOOKUP_MS and state.now_ms() - (c.claimed_at or c.created_at) >= LONG_LOOKUP_MS:
+        status, detail, ref, taken = cardterm.clover_lookup(key, c.intent)
+        if status == 'pending' and waited >= LONG_GIVE_UP_MS:
+            return _finish(r.id, c.id, 'failed', 'Could not confirm this payment with the card machine — check on the machine whether it went through before charging again')
+    else:
+        return _charge_reply(r, c)
+    if status == 'pending':
+        return _charge_reply(r, c)
+    if status == 'succeeded' and 0 < taken < cents:
+        # the card covered only part of the amount (a prepaid card, say): what was really taken goes on the cheque
+        TerminalCharge.objects.filter(pk=c.id).update(amount=round2(taken / 100))
+    return _finish(r.id, c.id, status, detail, ref, late=True)
 
 
 @endpoint('POST', screens=FLOOR)
@@ -614,7 +678,17 @@ def cancel_charge(request, user, body, cid):
             return _charge_reply(r, c)
         return _finish(r.id, c.id, 'cancelled')
     driver = cardterm.DRIVERS.get(c.provider)
-    key = (r.secrets or {}).get(driver.secret, '') if driver else ''
+    key = driver.key_for(r) if driver else ''
+    if driver and driver.pay and key and c.intent:
+        # not yet sent to the machine: nothing to undo. Once it is there, only the machine knows whether
+        # the card was charged — it is told to stop, and the long request reports how it really ended
+        if TerminalCharge.objects.filter(pk=c.id, status='pending', claimed_at__isnull=True).update(status='cancelled'):
+            c.refresh_from_db()
+            return _charge_reply(r, c)
+        TerminalCharge.objects.filter(pk=c.id, status='pending').update(cancel_requested=True)
+        driver.cancel(key, c.intent, c.reader)
+        c.refresh_from_db()
+        return _charge_reply(r, c)
     if key and c.intent:
         driver.cancel(key, c.intent, c.reader)
         status, detail, ref = driver.check(key, c.intent, '')

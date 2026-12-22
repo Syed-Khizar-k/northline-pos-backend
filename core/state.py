@@ -162,6 +162,7 @@ def menu_json(m):
         'price': m['price'],
         'cost': m['cost'],
         'emoji': m['emoji'],
+        'photo': m.get('photo') or None,
         'taxClass': m['tax_class'],
         'station': m['station'],
         'description': m['description'],
@@ -501,6 +502,8 @@ def settings_payload(r, user):
                 # the bridge key is an address the owner hands to their own adapter, like a delivery-app order address
                 'bridge': {'key': held.get('bridgeKey') or None, 'online': bool(held.get('bridgeKey')) and cache.get(f'bridge:{r.id}') is not None},
             },
+            # Clover is connected by signing in at Clover, not by pasting a key: where to send the owner, and whether this system has its Clover app details
+            'clover': {'ready': cardterm.clover_ready(), 'appId': cardterm.clover_config()['app_id'], 'authorizeUrl': cardterm.clover_authorize_url(), 'merchant': (held.get('cloverAuth') or {}).get('merchant') or None},
         }
     return out
 

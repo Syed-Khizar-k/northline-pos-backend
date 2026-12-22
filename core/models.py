@@ -19,7 +19,7 @@ from django.db import models
 
 SCREENS = [
     'dashboard', 'pos', 'tables', 'orders', 'kitchen', 'reservations',
-    'menu', 'inventory', 'guests', 'staff', 'attendance', 'payroll', 'reports', 'settings',
+    'menu', 'qr', 'inventory', 'guests', 'staff', 'attendance', 'payroll', 'reports', 'settings',
 ]
 # open to every active team member, whatever their role
 ALWAYS_SCREENS = ['messages']
@@ -304,10 +304,25 @@ class MenuItem(models.Model):
     available = models.BooleanField(default=True)
     popular = models.BooleanField(default=False)
     sort = models.PositiveIntegerField(default=0)
+    # key of the item's photo (MenuPhoto), empty when it has none
+    photo = models.CharField(max_length=40, blank=True, default='')
 
     class Meta:
         ordering = ['sort', 'name']
         indexes = [models.Index(fields=['restaurant', 'sort'])]
+
+
+class MenuPhoto(models.Model):
+    """
+    A dish photo, kept in the database so it works on hosts with no disk of their own. The browser
+    shrinks it before sending. The key is random and changes with every upload, so the picture can
+    be cached for good by browsers and the CDN.
+    """
+    key = models.CharField(max_length=40, primary_key=True)
+    restaurant = models.ForeignKey(Restaurant, on_delete=models.CASCADE, related_name='photos')
+    mime = models.CharField(max_length=20)
+    data = models.BinaryField()
+    created_at = models.BigIntegerField(default=0)
 
 
 class Table(models.Model):
@@ -489,7 +504,7 @@ class TerminalCharge(models.Model):
     amount = models.FloatField()
     tip = models.FloatField(default=0)
     method = models.CharField(max_length=16)
-    provider = models.CharField(max_length=10)  # stripe | square | bridge | simulated
+    provider = models.CharField(max_length=10)  # stripe | square | clover | bridge | simulated
     intent = models.CharField(max_length=80, blank=True, default='')
     reader = models.CharField(max_length=80, blank=True, default='')
     status = models.CharField(max_length=10, default='pending')  # pending | succeeded | failed | cancelled

@@ -6,6 +6,7 @@ caller's role.
 A change returns just the records it touched plus the new change counter for that area, so the
 device that made the change is up to date without another request.
 """
+import base64
 import re
 import secrets
 from datetime import date, timedelta
@@ -21,7 +22,7 @@ from django.db.models import F
 from . import cardterm, state
 from .api import ApiError, as_uuid, choice, client_ip, endpoint, issue_token, number, revoke_token, text, throttle, token_key
 from .models import (
-    DEFAULT_BOOKING, DEFAULT_ORDERING, DEFAULT_ROLES, DEFAULT_SETTINGS, PERMISSIONS, PROVIDERS, SCREENS, Attendance, AuditLog, AuthToken, Customer, InventoryItem, MenuItem, Message, MessageRecipient, Order,
+    DEFAULT_BOOKING, DEFAULT_ORDERING, DEFAULT_ROLES, DEFAULT_SETTINGS, PERMISSIONS, PROVIDERS, SCREENS, Attendance, AuditLog, AuthToken, Customer, InventoryItem, MenuItem, MenuPhoto, Message, MessageRecipient, Order,
     PayrollRun, Reservation, Restaurant, Role, Table, User, WaitlistEntry, new_join_code,
 )
 from .tax import PROVINCES, applied, balance_due, calc_totals, round2, tax_code
@@ -483,7 +484,7 @@ def set_order_status(request, user, body, oid):
             for p in o.payments:
                 driver = cardterm.DRIVERS.get(p.get('via'))
                 if driver and p.get('ref'):
-                    key = (r.secrets or {}).get(driver.secret)
+                    key = driver.key_for(r)
                     if not key:
                         raise ApiError(409, f'Connect {driver.label} again to refund this card payment', 'terminal')
                     driver.refund(key, p['ref'], int(round(p['amount'] * 100)))
@@ -672,6 +673,27 @@ def _str_list(body, key, max_items=20):
     return v
 
 
+PHOTO_MAX_BYTES = 600_000
+# what each allowed picture type starts with
+_PHOTO_TYPES = {'image/jpeg': (b'\xff\xd8\xff',), 'image/png': (b'\x89PNG\r\n\x1a\n',), 'image/webp': (b'RIFF',)}
+
+
+def _photo_upload(value):
+    """A picture sent as a data URL → (mime, bytes). The browser has already shrunk it."""
+    m = re.fullmatch(r'data:(image/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=\s]+)', value) if isinstance(value, str) and len(value) < PHOTO_MAX_BYTES * 2 else None
+    if m is None:
+        raise ApiError(400, 'Choose a JPEG, PNG or WebP picture')
+    try:
+        data = base64.b64decode(m.group(2), validate=False)
+    except ValueError:
+        raise ApiError(400, 'That picture could not be read')
+    if not 100 <= len(data) <= PHOTO_MAX_BYTES:
+        raise ApiError(400, 'That picture is too large')
+    if not data.startswith(_PHOTO_TYPES[m.group(1)]) or (m.group(1) == 'image/webp' and data[8:12] != b'WEBP'):
+        raise ApiError(400, 'That file is not a picture')
+    return m.group(1), data
+
+
 def menu_reply(r):
     return {**state.menu_payload(r), 'versions': bump(r, 'menu')}
 
@@ -756,6 +778,8 @@ def save_menu_item(request, user, body, mid):
             m = MenuItem.objects.filter(pk=mid, restaurant_id=r.id).first()
             if m is not None:
                 audit(r, user, 'menu.delete', name=m.name)
+                if m.photo:
+                    MenuPhoto.objects.filter(pk=m.photo, restaurant_id=r.id).delete()
                 m.delete()
             return menu_reply(r)
     fields = dict(
@@ -764,6 +788,7 @@ def save_menu_item(request, user, body, mid):
         station=choice(body, 'station', STATIONS), description=text(body, 'description', 300), modifier_groups=_str_list(body, 'modifierGroups'),
         allergens=_str_list(body, 'allergens'), dietary=_str_list(body, 'dietary'), available=bool(body.get('available', True)), popular=bool(body.get('popular', False)),
     )
+    picture = _photo_upload(body.get('photoData')) if body.get('photoData') else None
     with transaction.atomic():
         r = lock(user)
         m = MenuItem.objects.filter(pk=mid).first()
@@ -777,6 +802,14 @@ def save_menu_item(request, user, body, mid):
         fields['modifier_groups'] = [g for g in fields['modifier_groups'] if g in known]
         for k, v in fields.items():
             setattr(m, k, v)
+        # a new picture replaces the old one; sending the item without its photo key takes the picture off
+        if picture or not body.get('photo'):
+            if m.photo:
+                MenuPhoto.objects.filter(pk=m.photo, restaurant_id=r.id).delete()
+            m.photo = ''
+        if picture:
+            m.photo = secrets.token_urlsafe(12)
+            MenuPhoto.objects.create(key=m.photo, restaurant_id=r.id, mime=picture[0], data=picture[1], created_at=state.now_ms())
         m.save()
         return {'menuItem': state.menu_json(row(m)), 'versions': bump(r, 'menu')}
 

@@ -1090,3 +1090,316 @@ class GuestOrdering(Base):
         self.assertEqual(self.owner.call('patch', 'settings', {'ordering': {'closedDates': ['25 December']}})[0], 400)
         self.owner.ok('patch', 'settings', {'ordering': {'closedDates': []}})
         self.assertEqual(order()[0], 200)
+
+
+class MenuPhotoTests(Base):
+    PNG = 'data:image/png;base64,' + __import__('base64').b64encode(b'\x89PNG\r\n\x1a\n' + b'0' * 200).decode()
+
+    def test_photo_is_added_shown_to_guests_replaced_and_removed(self):
+        item = self.boot['menu'][0]
+        saved = self.owner.ok('put', f"menu/{item['id']}", {**item, 'photoData': self.PNG})['menuItem']
+        key = saved['photo']
+        self.assertTrue(key)
+        res = self.client.get(f'/api/public/photo/{key}')
+        self.assertEqual((res.status_code, res['Content-Type']), (200, 'image/png'))
+        self.assertIn('immutable', res['Cache-Control'])
+        # saving the item again with its key keeps the picture
+        self.assertEqual(self.owner.ok('put', f"menu/{item['id']}", {**saved, 'price': 9})['menuItem']['photo'], key)
+        # a new picture gets a new address and the old one is gone
+        again = self.owner.ok('put', f"menu/{item['id']}", {**saved, 'photoData': self.PNG})['menuItem']
+        self.assertNotEqual(again['photo'], key)
+        self.assertEqual(self.client.get(f'/api/public/photo/{key}').status_code, 404)
+        # guests see it on the menu link
+        code = self.owner.ok('get', 'bootstrap')['orderCode']
+        guest = self.client.get(f'/api/public/menu/{code}').json()
+        self.assertEqual(next(m for m in guest['menu'] if m['id'] == item['id'])['photo'], again['photo'])
+        # sending the item without the key takes the picture off
+        gone = self.owner.ok('put', f"menu/{item['id']}", {**again, 'photo': None})['menuItem']
+        self.assertIsNone(gone['photo'])
+        self.assertEqual(self.client.get(f"/api/public/photo/{again['photo']}").status_code, 404)
+
+    def test_only_pictures_are_accepted(self):
+        item = self.boot['menu'][0]
+        for bad in ('data:text/html;base64,PGI+', 'data:image/png;base64,' + 'A' * 400, 'hello'):
+            self.assertEqual(self.owner.call('put', f"menu/{item['id']}", {**item, 'photoData': bad})[0], 400)
+
+    def test_qr_screen_goes_to_roles_that_run_the_restaurant(self):
+        self.assertIn('qr', self.boot['user']['screens'])
+        roles = {r['name']: r['screens'] for r in self.boot['roles']}
+        self.assertIn('qr', roles['Manager'])
+        self.assertNotIn('qr', roles['Server'])
+
+
+class FakeClover:
+    """Stands in for Clover's servers: answers as their documentation says, and remembers what was asked."""
+
+    def __init__(self):
+        self.calls, self.pay, self.lookup, self.expires = [], None, (404, {}), 4102444800
+        self.refund = (200, {'refund': {'id': 'RF1'}})
+
+    def __call__(self, method, path, body=None, token='', serial='', idem=None, timeout=25):
+        self.calls.append((method, path, body, token, serial, idem))
+        if path == '/oauth/v2/token':
+            return (200, {'access_token': 'tok-1', 'access_token_expiration': self.expires, 'refresh_token': 'ref-1', 'refresh_token_expiration': 4102444800}) if body['code'] == 'good-code' else (401, {'message': 'Invalid code'})
+        if path == '/oauth/v2/refresh':
+            return 200, {'access_token': 'tok-2', 'access_token_expiration': 4102444800, 'refresh_token': 'ref-2', 'refresh_token_expiration': 4102444800}
+        if path.endswith('/devices'):
+            return (200, {'elements': [{'id': 'd1', 'serial': 'C043UQ1', 'model': 'Clover Flex', 'productName': 'Flex'}]}) if token in ('tok-1', 'tok-2') else (401, {})
+        if path == '/connect/v1/device/ping':
+            return 200, {'connected': serial == 'C043UQ1'}
+        if path == '/connect/v1/payments':
+            return self.pay(body) if callable(self.pay) else self.pay
+        if path.startswith('/connect/v1/payments/external/'):
+            return self.lookup
+        if path.endswith('/refunds'):
+            return self.refund
+        return 200, {}
+
+
+def clover_ok(body, card='INTERAC', amount=None):
+    return 200, {'payment': {'id': 'PAY1234567890', 'result': 'SUCCESS', 'amount': body['amount'] if amount is None else amount, 'externalPaymentId': body['externalPaymentId'], 'cardTransaction': {'cardType': card, 'type': 'AUTH', 'state': 'CLOSED'}}}
+
+
+class CloverTerminal(Base):
+    def setUp(self):
+        super().setUp()
+        from core import cardterm
+        self.cardterm, self.fake = cardterm, FakeClover()
+        self._http, cardterm._clover_http = cardterm._clover_http, self.fake
+        self._settings = self.settings(CLOVER={'app_id': 'APP1', 'secret': 'shh', 'raid': 'RAID123456789', 'sandbox': True})
+        self._settings.enable()
+        self.addCleanup(self._settings.disable)
+        self.addCleanup(lambda: setattr(cardterm, '_clover_http', self._http))
+
+    def connect(self):
+        self.owner.ok('put', 'connections/terminal/clover', {'code': 'good-code', 'merchantId': 'MERCH1'})
+        self.owner.ok('patch', 'settings', {'terminal': {'mode': 'clover'}})
+
+    def charge(self, amount=None):
+        oid, _ = self.ring()
+        total = calc_totals(Order.objects.get(pk=oid).lines, None, 'ON')['total']
+        amount = total if amount is None else amount
+        return oid, amount, self.owner.ok('post', f'orders/{oid}/terminal', {'amount': amount, 'method': 'Visa', 'reader': 'C043UQ1'})['charge']['id']
+
+    def test_owner_connects_by_signing_in_at_clover(self):
+        boot = self.owner.ok('get', 'bootstrap')['connections']['clover']
+        self.assertEqual((boot['ready'], boot['appId'], boot['merchant']), (True, 'APP1', None))
+        self.assertTrue(boot['authorizeUrl'].startswith('https://sandbox.dev.clover.com/oauth/v2/authorize'))
+        manager = self.join('Mia', 'Manager')
+        self.assertEqual(manager.call('put', 'connections/terminal/clover', {'code': 'good-code', 'merchantId': 'MERCH1'})[0], 403)
+        self.assertEqual(self.owner.call('put', 'connections/terminal/clover', {'code': 'bad', 'merchantId': 'MERCH1'})[0], 400)
+        data = self.owner.ok('put', 'connections/terminal/clover', {'code': 'good-code', 'merchantId': 'MERCH1'})
+        self.assertEqual(data['connections']['terminal']['clover'], {'hasKey': True, 'live': False})
+        self.assertEqual(data['connections']['clover']['merchant'], 'MERCH1')
+        # nothing secret reaches a browser
+        text_ = json.dumps(self.owner.ok('get', 'bootstrap'))
+        self.assertTrue('tok-1' not in text_ and 'ref-1' not in text_ and 'shh' not in text_)
+        self.owner.ok('patch', 'settings', {'terminal': {'mode': 'clover'}})
+        self.assertEqual(self.owner.ok('get', 'terminal/readers')['readers'], [{'id': 'C043UQ1', 'label': 'Flex · C043UQ1', 'status': '', 'type': 'clover'}])
+        self.owner.ok('delete', 'connections/terminal/clover')
+        r = Restaurant.objects.get()
+        self.assertTrue('cloverKey' not in r.secrets and 'cloverAuth' not in r.secrets)
+
+    def test_without_the_app_details_clover_cannot_be_connected(self):
+        with self.settings(CLOVER={'app_id': '', 'secret': '', 'raid': '', 'sandbox': False}):
+            self.assertFalse(self.owner.ok('get', 'bootstrap')['connections']['clover']['ready'])
+            self.assertEqual(self.owner.call('put', 'connections/terminal/clover', {'code': 'good-code', 'merchantId': 'MERCH1'})[0], 409)
+
+    def test_payment_goes_to_the_machine_and_onto_the_cheque_once(self):
+        self.connect()
+        self.fake.pay = clover_ok
+        oid, total, cid = self.charge()
+        done = self.owner.ok('get', f'terminal/charges/{cid}')
+        self.assertEqual((done['charge']['status'], done['settled']), ('succeeded', True))
+        again = self.owner.ok('get', f'terminal/charges/{cid}')
+        self.assertEqual(again['charge']['status'], 'succeeded')
+        o = Order.objects.get(pk=oid)
+        self.assertEqual((o.status, o.payments), ('paid', [{'method': 'Interac Debit', 'amount': total, 'via': 'clover', 'ref': 'C043UQ1:PAY1234567890'}]))
+        sale = [c for c in self.fake.calls if c[1] == '/connect/v1/payments']
+        self.assertEqual(len(sale), 1)  # sent to the machine exactly once
+        _, _, body, token, serial, idem = sale[0]
+        self.assertEqual((body['amount'], body['final'], token, serial), (int(round(total * 100)), True, 'tok-1', 'C043UQ1'))
+        self.assertEqual((len(body['externalPaymentId']), idem), (32, body['externalPaymentId']))
+        # the refund goes back through Clover, to the same machine
+        self.assertEqual(self.owner.ok('post', f'orders/{oid}/status', {'status': 'refunded'})['orders'][0]['status'], 'refunded')
+        refund = [c for c in self.fake.calls if c[1].endswith('/refunds')][0]
+        self.assertEqual((refund[1], refund[2], refund[4]), ('/connect/v1/payments/PAY1234567890/refunds', {'amount': int(round(total * 100))}, 'C043UQ1'))
+
+    def test_a_refund_clover_refuses_leaves_the_cheque_paid(self):
+        self.connect()
+        self.fake.pay = clover_ok
+        oid, _, cid = self.charge()
+        self.owner.ok('get', f'terminal/charges/{cid}')
+        self.fake.refund = (400, {'message': 'Card must be present'})
+        status, data = self.owner.call('post', f'orders/{oid}/status', {'status': 'refunded'})
+        self.assertEqual((status, data['error']), (502, 'Card must be present'))
+        self.assertEqual(Order.objects.get(pk=oid).status, 'paid')
+
+    def test_declined_cancelled_and_machine_not_answering(self):
+        self.connect()
+        # the machine is off or Cloud Pay Display is not open: said at once, nothing is left waiting
+        oid, _ = self.ring()
+        status, data = self.owner.call('post', f'orders/{oid}/terminal', {'amount': 5, 'method': 'Visa', 'reader': 'OTHER'})
+        self.assertEqual(status, 409)
+        self.assertIn('Cloud Pay Display', data['error'])
+        # declined
+        self.fake.pay = (200, {'payment': {'id': 'P', 'result': 'FAIL', 'voidReason': 'NOT_APPROVED'}})
+        oid, _, cid = self.charge(5)
+        self.assertEqual(self.owner.ok('get', f'terminal/charges/{cid}')['charge'], {'id': cid, 'status': 'failed', 'message': 'The card was declined', 'amount': 5.0})
+        # the guest pressed cancel on the machine
+        self.fake.pay = (400, {'code': 'processing_error', 'message': 'The payment request was canceled.', 'type': 'api_error'})
+        cid = self.owner.ok('post', f'orders/{oid}/terminal', {'amount': 5, 'method': 'Visa', 'reader': 'C043UQ1'})['charge']['id']
+        self.assertEqual(self.owner.ok('get', f'terminal/charges/{cid}')['charge']['status'], 'cancelled')
+        # the cashier cancels before the payment reached the machine: nothing is sent at all
+        before = len(self.fake.calls)
+        cid = self.owner.ok('post', f'orders/{oid}/terminal', {'amount': 5, 'method': 'Visa', 'reader': 'C043UQ1'})['charge']['id']
+        self.assertEqual(self.owner.ok('post', f'terminal/charges/{cid}/cancel')['charge']['status'], 'cancelled')
+        self.assertEqual([c[1] for c in self.fake.calls[before:]], ['/connect/v1/device/ping'])
+        self.assertEqual(Order.objects.get(pk=oid).payments, [])
+
+    def test_cancel_while_the_guest_is_at_the_machine_keeps_a_payment_that_went_through(self):
+        self.connect()
+        oid, total, cid = self.charge()
+
+        def pay(body):
+            # while the machine waits for the card the cashier presses Cancel; the card goes through anyway
+            reply = self.owner.ok('post', f'terminal/charges/{cid}/cancel')
+            self.assertEqual(reply['charge']['status'], 'pending')
+            return clover_ok(body, 'VISA')
+
+        self.fake.pay = pay
+        done = self.owner.ok('get', f'terminal/charges/{cid}')
+        self.assertEqual(done['charge']['status'], 'succeeded')
+        self.assertIn('/connect/v1/device/cancel', [c[1] for c in self.fake.calls])
+        self.assertEqual(Order.objects.get(pk=oid).payments, [{'method': 'Visa', 'amount': total, 'via': 'clover', 'ref': 'C043UQ1:PAY1234567890'}])
+
+    def test_a_lost_answer_is_looked_up_not_guessed(self):
+        from core import connect
+        self.connect()
+        self.fake.pay = (0, {})  # no answer came back: charged or not, nobody knows yet
+        oid, total, cid = self.charge()
+        self.assertEqual(self.owner.ok('get', f'terminal/charges/{cid}')['charge']['status'], 'pending')
+        self.assertEqual(self.owner.ok('get', f'terminal/charges/{cid}')['charge']['status'], 'pending')
+        self.assertEqual(len([c for c in self.fake.calls if c[1] == '/connect/v1/payments']), 1)
+        connect.LONG_LOOKUP_MS = 0
+        try:
+            self.fake.lookup = clover_ok({'amount': int(round(total * 100)), 'externalPaymentId': 'x'}, 'MC')
+            done = self.owner.ok('get', f'terminal/charges/{cid}')
+        finally:
+            connect.LONG_LOOKUP_MS = 170000
+        self.assertEqual((done['charge']['status'], Order.objects.get(pk=oid).payments[0]['method']), ('succeeded', 'Mastercard'))
+
+    def test_a_card_that_covers_only_part_puts_that_part_on_the_cheque(self):
+        self.connect()
+        self.fake.pay = lambda body: clover_ok(body, 'VISA', amount=300)
+        oid, total, cid = self.charge()
+        done = self.owner.ok('get', f'terminal/charges/{cid}')
+        o = Order.objects.get(pk=oid)
+        self.assertEqual((done['charge']['amount'], done['settled'], o.status, o.payments[0]['amount']), (3.0, False, 'open', 3.0))
+
+    def test_the_key_is_renewed_before_it_runs_out(self):
+        self.fake.expires = 1  # already run out
+        self.connect()
+        self.fake.pay = clover_ok
+        oid, _, cid = self.charge()
+        self.owner.ok('get', f'terminal/charges/{cid}')
+        r = Restaurant.objects.get()
+        self.assertEqual((r.secrets['cloverKey'], r.secrets['cloverAuth']['refresh']), ('MERCH1|tok-2', 'ref-2'))
+        self.assertEqual(len([c for c in self.fake.calls if c[1] == '/oauth/v2/refresh']), 1)  # the one-use token is spent once
+        self.assertEqual([c[3] for c in self.fake.calls if c[1] == '/connect/v1/payments'], ['tok-2'])
+
+
+class FakeSquare:
+    """Stands in for Square's servers, answering as their documentation says."""
+
+    def __init__(self):
+        self.calls, self.paired, self.payment = [], False, {'card_details': {'card': {'card_brand': 'VISA'}}}
+        self.refund_status = ['PENDING', 'IN_PROGRESS', 'COMPLETED']
+
+    def __call__(self, key, method, path, body=None):
+        self.calls.append((key, method, path, body))
+        if path == 'locations':
+            return {'locations': [{'id': 'L0', 'name': 'Closed shop', 'status': 'INACTIVE', 'currency': 'CAD'}, {'id': 'L1', 'name': 'Main St', 'status': 'ACTIVE', 'currency': 'CAD'}]}
+        if path == 'devices/codes' and method == 'POST':
+            return {'device_code': {'id': 'CODE1', 'code': 'EBCARJ', 'status': 'UNPAIRED', 'pair_by': '2030-01-01T00:05:00Z', **body['device_code']}}
+        if path == 'devices/codes/CODE1':
+            return {'device_code': {'id': 'CODE1', 'name': 'Bar till', 'status': 'PAIRED', 'device_id': '907CS13101300122'} if self.paired else {'id': 'CODE1', 'status': 'UNPAIRED'}}
+        if path.startswith('devices/codes/'):
+            from core.api import ApiError
+            raise ApiError(502, 'Not found', 'terminal')
+        if path.startswith('devices/codes?'):
+            return {'device_codes': [{'id': 'CODE2', 'name': 'Bar till', 'status': 'PAIRED', 'device_id': '907CS13101300122'}, {'id': 'CODE1', 'name': 'Old name', 'status': 'PAIRED', 'device_id': '907CS13101300122'}]}
+        if path == 'terminals/checkouts':
+            return {'checkout': {'id': 'CHK1', 'status': 'PENDING'}}
+        if path == 'terminals/checkouts/CHK1':
+            return {'checkout': {'id': 'CHK1', 'status': 'COMPLETED', 'payment_ids': ['PAY9'], 'device_options': {'device_id': '907CS13101300122'}}}
+        if path == 'payments/PAY9':
+            return {'payment': self.payment}
+        if path == 'terminals/refunds':
+            return {'refund': {'id': 'TR1', 'status': self.refund_status[0]}}
+        if path == 'terminals/refunds/TR1':
+            self.refund_status = self.refund_status[1:] or self.refund_status
+            return {'refund': {'id': 'TR1', 'status': self.refund_status[0]}}
+        return {}
+
+
+class SquareTerminal(Base):
+    def setUp(self):
+        super().setUp()
+        from core import cardterm
+        self.fake = FakeSquare()
+        self._http, cardterm._square = cardterm._square, self.fake
+        cardterm.SQUARE_REFUND_POLL_S = 0
+        self.addCleanup(lambda: (setattr(cardterm, '_square', self._http), setattr(cardterm, 'SQUARE_REFUND_POLL_S', 2)))
+
+    def connect(self, sandbox=False):
+        self.owner.ok('put', 'connections/terminal/square', {'key': 'EAAA' + 'x' * 40, 'sandbox': sandbox})
+        self.owner.ok('patch', 'settings', {'terminal': {'mode': 'square'}})
+
+    def paid(self):
+        oid, _ = self.ring()
+        total = calc_totals(Order.objects.get(pk=oid).lines, None, 'ON')['total']
+        cid = self.owner.ok('post', f'orders/{oid}/terminal', {'amount': total, 'method': 'Visa', 'reader': '907CS13101300122'})['charge']['id']
+        self.assertEqual(self.owner.ok('get', f'terminal/charges/{cid}')['charge']['status'], 'succeeded')
+        return oid, total
+
+    def test_a_terminal_is_paired_with_a_code_made_here(self):
+        self.assertEqual(self.owner.call('post', 'terminal/square/pair', {'name': 'Bar till'})[0], 409)  # not connected yet
+        self.connect()
+        server = self.join('Sam', 'Server')
+        self.assertEqual(server.call('post', 'terminal/square/pair', {'name': 'Bar till'})[0], 403)
+        made = self.owner.ok('post', 'terminal/square/pair', {'name': 'Bar till'})['pairing']
+        self.assertEqual((made['id'], made['code'], made['pairBy'], made['location']), ('CODE1', 'EBCARJ', '2030-01-01T00:05:00Z', 'Main St'))
+        sent = [c for c in self.fake.calls if c[1:3] == ('POST', 'devices/codes')][0][3]
+        self.assertEqual(sent['device_code'], {'name': 'Bar till', 'product_type': 'TERMINAL_API', 'location_id': 'L1'})  # the active location
+        self.assertEqual(self.owner.ok('get', 'terminal/square/pair/CODE1')['pairing'], {'status': 'waiting'})
+        self.fake.paired = True
+        self.assertEqual(self.owner.ok('get', 'terminal/square/pair/CODE1')['pairing'], {'status': 'paired', 'reader': '907CS13101300122', 'label': 'Bar till'})
+        self.assertEqual(self.owner.ok('get', 'terminal/square/pair/GONE')['pairing'], {'status': 'expired'})
+        # a terminal paired twice is listed once
+        self.assertEqual(self.owner.ok('get', 'terminal/readers')['readers'], [{'id': '907CS13101300122', 'label': 'Bar till', 'status': 'paired', 'type': 'square_terminal'}])
+
+    def test_the_test_system_offers_test_terminals_instead_of_pairing(self):
+        self.connect(sandbox=True)
+        readers = self.owner.ok('get', 'terminal/readers')['readers']
+        self.assertEqual((len(readers), readers[0]['id'], readers[0]['status']), (4, '9fa747a2-25ff-48ee-b078-04381f7c828f', 'test'))
+        self.assertEqual(self.owner.call('post', 'terminal/square/pair', {'name': 'Bar till'})[0], 409)
+
+    def test_card_refund_goes_straight_back_and_interac_goes_to_the_terminal(self):
+        self.connect()
+        oid, total = self.paid()
+        self.assertEqual(Order.objects.get(pk=oid).payments[0]['ref'], 'PAY9@907CS13101300122')
+        self.owner.ok('post', f'orders/{oid}/status', {'status': 'refunded'})
+        self.assertEqual([c[3]['payment_id'] for c in self.fake.calls if c[2] == 'refunds'], ['PAY9'])
+        # Interac: the card must be presented again, so the refund is sent to the terminal and waited for
+        self.fake.payment = {'card_details': {'refund_requires_card_presence': True, 'card': {'card_brand': 'INTERAC'}}}
+        oid, total = self.paid()
+        self.owner.ok('post', f'orders/{oid}/status', {'status': 'refunded'})
+        sent = [c[3]['refund'] for c in self.fake.calls if c[1:3] == ('POST', 'terminals/refunds')]
+        self.assertEqual((len(sent), sent[0]['payment_id'], sent[0]['device_id'], sent[0]['amount_money']), (1, 'PAY9', '907CS13101300122', {'amount': int(round(total * 100)), 'currency': 'CAD'}))
+        self.assertEqual(Order.objects.get(pk=oid).status, 'refunded')
+        # the guest walks away: nothing is refunded and the cheque stays paid
+        self.fake.refund_status = ['CANCELED']
+        oid, _ = self.paid()
+        self.assertEqual(self.owner.call('post', f'orders/{oid}/status', {'status': 'refunded'})[0], 502)
+        self.assertEqual(Order.objects.get(pk=oid).status, 'paid')
