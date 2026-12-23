@@ -89,4 +89,7 @@ urlpatterns = [
     path('platform/overview', platform.overview),
     path('platform/restaurants/<int:rid>', platform.restaurant_detail),
     path('platform/users', platform.users),
+    path('platform/messages', platform.messages),
+    path('platform/messages/<int:mid>', platform.message),
+    path('public/contact', platform.contact),
 ]

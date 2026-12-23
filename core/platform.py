@@ -8,8 +8,11 @@ from django.db.models import Count, Max, Q, Sum
 from django.utils import timezone
 
 from . import state
-from .api import ApiError, endpoint
-from .models import AuditLog, AuthToken, Order, Restaurant, User
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
+
+from .api import ApiError, choice, client_ip, endpoint, text, throttle
+from .models import AuditLog, AuthToken, ContactMessage, Order, Restaurant, User
 
 
 def _order_stats():
@@ -89,6 +92,7 @@ def overview(request, user, body):
             'revenue': state.round2(sum(r['revenue'] for r in restaurants)),
             'newRestaurants30d': Restaurant.objects.filter(created_at__gte=since).count(),
             'signedInNow': AuthToken.objects.filter(expires_at__gt=timezone.now()).values('user_id').distinct().count(),
+            'unreadMessages': ContactMessage.objects.filter(read=False).count(),
         },
         'restaurants': restaurants,
     }
@@ -134,3 +138,56 @@ def users(request, user, body):
         offset = 0
     total = qs.count()
     return {'total': total, 'offset': offset, 'users': _users(qs[offset:offset + 100])}
+
+
+# ---- the website's contact form ----------------------------------------------------------------
+
+def _message_json(m):
+    return {'id': m.id, 'name': m.name, 'email': m.email, 'business': m.business, 'phone': m.phone, 'locations': m.locations, 'topic': m.topic, 'message': m.message, 'createdAt': m.created_at, 'read': m.read}
+
+
+@endpoint('POST', auth=False)
+def contact(request, user, body):
+    """
+    The public contact form. Anyone can send it, so it is limited per address, everything is
+    length-checked, and a hidden field that only a script fills in drops the message quietly.
+    """
+    throttle(f'contact:{client_ip(request)}', 5, 3600)
+    name = text(body, 'name', 80, required=True)
+    email = text(body, 'email', 254, required=True).lower()
+    try:
+        validate_email(email)
+    except ValidationError:
+        raise ApiError(400, 'Enter a valid email address')
+    message = text(body, 'message', 2000, required=True)
+    if len(message) < 10:
+        raise ApiError(400, 'Tell us a little more so we can help')
+    fields = dict(
+        name=name, email=email, message=message, business=text(body, 'business', 120), phone=text(body, 'phone', 30),
+        locations=choice(body, 'locations', ContactMessage.SIZES, default=''), topic=choice(body, 'topic', ContactMessage.TOPICS, default='demo'),
+    )
+    if text(body, 'website', 200):
+        return {'ok': True}  # the hidden field was filled in: a script, not a person
+    ContactMessage.objects.create(**fields, created_at=state.now_ms())
+    return {'ok': True}
+
+
+@endpoint('GET', platform=True)
+def messages(request, user, body):
+    rows = list(ContactMessage.objects.all()[:300])
+    return {'messages': [_message_json(m) for m in rows], 'unread': ContactMessage.objects.filter(read=False).count()}
+
+
+@endpoint('PATCH', 'DELETE', platform=True)
+def message(request, user, body, mid):
+    m = ContactMessage.objects.filter(pk=mid).first()
+    if m is None:
+        raise ApiError(404, 'Message not found')
+    if request.method == 'DELETE':
+        m.delete()
+    else:
+        if not isinstance(body.get('read'), bool):
+            raise ApiError(400, 'read must be true or false')
+        m.read = body['read']
+        m.save(update_fields=['read'])
+    return {'messages': [_message_json(x) for x in ContactMessage.objects.all()[:300]], 'unread': ContactMessage.objects.filter(read=False).count()}

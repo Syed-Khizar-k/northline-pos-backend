@@ -634,3 +634,26 @@ class PurchaseOrder(models.Model):
     class Meta:
         ordering = ['-created_at']
         indexes = [models.Index(fields=['restaurant', '-created_at'])]
+
+
+class ContactMessage(models.Model):
+    """
+    A message sent from the public website's contact form. It belongs to no restaurant: the
+    platform owner reads it in the platform console.
+    """
+    TOPICS = ('demo', 'sales', 'support', 'other')
+    SIZES = ('', '1', '2-5', '6-20', '21+')
+
+    name = models.CharField(max_length=80)
+    email = models.CharField(max_length=254)
+    business = models.CharField(max_length=120, blank=True, default='')
+    phone = models.CharField(max_length=30, blank=True, default='')
+    locations = models.CharField(max_length=8, blank=True, default='')
+    topic = models.CharField(max_length=10, default='demo')
+    message = models.TextField()
+    created_at = models.BigIntegerField()
+    read = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [models.Index(fields=['read', '-created_at'])]

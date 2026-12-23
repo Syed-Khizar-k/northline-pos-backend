@@ -235,3 +235,21 @@ Clover's documentation. It has not been run against a real Clover machine.
 A photo added in the menu editor is shrunk in the browser (about 900 px, under 350 KB) and kept in
 the database (`MenuPhoto`), so it works on hosts with no disk. It is served at
 `/api/public/photo/<key>` and cached for good; a new upload gets a new key.
+
+## Public website and contact form
+
+- The front end now serves a public website to visitors: `/` (home), `/about` and `/contact`.
+  The sign-in and sign-up page moved to `/auth` (`/auth?mode=restaurant` and `/auth?mode=staff`
+  open on that tab). A signed-in user still gets the app at `/`; a signed-out visitor who opens
+  an app address is sent to `/auth`.
+- The website's code is in `pos/src/site/` and its pictures in `pos/public/site/`. It is loaded
+  only for visitors, so the app itself is no heavier.
+- `POST /api/public/contact` takes the contact form (name, email, message, plus optional
+  business, phone, locations and topic). It is limited to 5 messages an hour per address, and a
+  hidden field that only scripts fill in drops the message without saving it.
+- Messages appear in the platform owner's console under **Messages**, with an unread count
+  (`GET /api/platform/messages`, `PATCH` / `DELETE /api/platform/messages/<id>`).
+- This needs migration `0016_contact_messages`. On the live database run `manage.py migrate`
+  after deploying, as for any other migration.
+- `node e2e/site_shots.mjs <folder>` (in `pos`) takes full-page pictures of every website page
+  on a desktop and a phone screen and reports anything wider than the screen or not loaded.

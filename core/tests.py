@@ -1403,3 +1403,36 @@ class SquareTerminal(Base):
         oid, _ = self.paid()
         self.assertEqual(self.owner.call('post', f'orders/{oid}/status', {'status': 'refunded'})[0], 502)
         self.assertEqual(Order.objects.get(pk=oid).status, 'paid')
+
+
+class WebsiteContact(Base):
+    GOOD = {'name': 'Dana Reyes', 'email': 'Dana@Example.com', 'business': 'Reyes Taqueria', 'phone': '555 0100', 'locations': '2-5', 'topic': 'demo', 'message': 'We run two locations and want to see the kitchen display.'}
+
+    def test_a_message_from_the_website_reaches_the_platform_owner_only(self):
+        anon = Api(self.client)
+        self.assertEqual(anon.ok('post', 'public/contact', self.GOOD), {'ok': True})
+        # a restaurant owner cannot read the website's inbox
+        self.assertEqual(self.owner.call('get', 'platform/messages')[0], 403)
+        User.objects.create_superuser('root@test.io', PW)
+        root = Api(self.client, anon.ok('post', 'auth/login', {'email': 'root@test.io', 'password': PW})['token'])
+        self.assertEqual(root.ok('get', 'platform/overview')['totals']['unreadMessages'], 1)
+        inbox = root.ok('get', 'platform/messages')
+        m = inbox['messages'][0]
+        self.assertEqual((inbox['unread'], m['name'], m['email'], m['business'], m['locations'], m['topic'], m['read']), (1, 'Dana Reyes', 'dana@example.com', 'Reyes Taqueria', '2-5', 'demo', False))
+        self.assertEqual(root.ok('patch', f"platform/messages/{m['id']}", {'read': True})['unread'], 0)
+        self.assertEqual(root.ok('delete', f"platform/messages/{m['id']}")['messages'], [])
+
+    def test_bad_messages_are_refused_and_scripts_are_dropped(self):
+        anon = Api(self.client)
+        for bad in ({'email': 'not-an-email'}, {'message': 'short'}, {'name': ''}, {'topic': 'spam'}, {'locations': '999'}, {'message': 'x' * 2001}):
+            cache.clear()  # each one counts towards the limit, tested below
+            self.assertEqual(anon.call('post', 'public/contact', {**self.GOOD, **bad})[0], 400, str(bad)[:40])
+        # the hidden field only a script fills in: answered politely, nothing kept
+        cache.clear()
+        self.assertEqual(anon.ok('post', 'public/contact', {**self.GOOD, 'website': 'http://spam.example'}), {'ok': True})
+        from core.models import ContactMessage
+        self.assertEqual(ContactMessage.objects.count(), 0)
+        # one address cannot flood the inbox
+        cache.clear()
+        codes = [anon.call('post', 'public/contact', self.GOOD)[0] for _ in range(7)]
+        self.assertEqual((codes[:5], codes[-1], ContactMessage.objects.count()), ([200] * 5, 429, 5))
